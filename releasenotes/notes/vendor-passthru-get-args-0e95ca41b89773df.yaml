@@ -1,0 +1,5 @@
+fixes:
+  - |
+    Fixes node and driver vendor passthru calls silently discarding arguments
+    when using the GET HTTP method. Arguments are now sent in the JSON request
+    body, including arguments supplied with the OpenStack CLI's ``--arg`` option.

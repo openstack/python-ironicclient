@@ -226,21 +226,24 @@ class DriverManagerTest(testtools.TestCase):
                 global_request_id=None)
             update_mock.reset_mock()
 
-    @mock.patch.object(driver.DriverManager, 'get', autospec=True)
-    def test_vendor_passthru_get(
-        self, get_mock: mock.MagicMock,
-    ) -> None:
-        kwargs = {
-            'driver_name': 'driver_name',
-            'method': 'method',
-            'http_method': 'GET',
+    def test_vendor_passthru_get(self) -> None:
+        path = '/v1/drivers/driver_name/vendor_passthru/method'
+        response = {'status': 'complete'}
+        self.api.responses[path] = {'GET': ({}, response)}
+        headers = {
+            'X-OpenStack-Ironic-API-Version': '1.82',
+            'X-Openstack-Request-Id': 'req-test',
         }
-
-        final_path = 'driver_name/vendor_passthru/method'
-        self.mgr.vendor_passthru(**kwargs)
-        get_mock.assert_called_once_with(
-            mock.ANY, final_path, os_ironic_api_version=None,
-            global_request_id=None)
+        for arguments in (None, {'arg1': 'val1'}):
+            with self.subTest(args=arguments):
+                self.api.calls = []
+                result = self.mgr.vendor_passthru(
+                    'driver_name', 'method', args=arguments, http_method='GET',
+                    os_ironic_api_version='1.82',
+                    global_request_id='req-test')
+                self.assertEqual(
+                    [('GET', path, headers, arguments or {})], self.api.calls)
+                self.assertEqual(response, result.to_dict())
 
     @mock.patch.object(driver.DriverManager, 'delete', autospec=True)
     def test_vendor_passthru_delete(

@@ -146,7 +146,7 @@ class DriverManager(base.Manager[Driver]):
         http_method = http_method.upper()
 
         path = "%s/vendor_passthru/%s" % (driver_name, method)
-        if http_method in ('POST', 'PUT', 'PATCH'):
+        if http_method in ('GET', 'POST', 'PUT', 'PATCH'):
             return self.update(
                 path,
                 args,  # type: ignore[arg-type]
@@ -161,12 +161,6 @@ class DriverManager(base.Manager[Driver]):
                 global_request_id=global_request_id,
             )
             return None
-        elif http_method == 'GET':
-            return self.get(
-                path,
-                os_ironic_api_version=os_ironic_api_version,
-                global_request_id=global_request_id,
-            )
         else:
             raise exc.InvalidAttribute(
                 _('Unknown HTTP method: %s') % http_method)
