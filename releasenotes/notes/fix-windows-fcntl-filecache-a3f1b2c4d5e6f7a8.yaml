@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixed a ``ModuleNotFoundError: No module named 'fcntl'`` error when running
+    ``openstack baremetal`` commands on Windows. The file-based API version cache
+    used ``dogpile.cache``'s default ``FileLock`` which relies on ``fcntl``
+    (Unix-only). On Windows, a threading-mutex-based lock is now used instead.

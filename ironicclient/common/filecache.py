@@ -19,21 +19,48 @@ from __future__ import annotations
 import dbm
 import logging
 import os
+import threading
 from typing import cast
 
 import dogpile.cache
+from dogpile.cache.backends.file import AbstractFileLock
+from dogpile.cache.backends.file import FileLock
 import platformdirs
+
+
+class _MutexLock(AbstractFileLock):
+    """Windows-compatible threading lock that does not require fcntl."""
+
+    def __init__(self, filename):
+        self._filename = filename
+        self._mutex = threading.Lock()
+
+    def acquire_read_lock(self, wait):
+        return self._mutex.acquire(wait)
+
+    def acquire_write_lock(self, wait):
+        return self._mutex.acquire(wait)
+
+    def release_read_lock(self):
+        self._mutex.release()
+
+    def release_write_lock(self):
+        self._mutex.release()
+
+
+# fcntl is Unix-only; fall back to a threading mutex on Windows.
+_LOCK_FACTORY = _MutexLock if os.name == "nt" else FileLock
 
 
 LOG = logging.getLogger(__name__)
 
-AUTHOR: str = 'openstack'
-PROGNAME: str = 'python-ironicclient'
+AUTHOR: str = "openstack"
+PROGNAME: str = "python-ironicclient"
 
 CACHE: dogpile.cache.CacheRegion | None = None
 CACHE_DIR: str = platformdirs.user_cache_dir(PROGNAME, AUTHOR)
-CACHE_EXPIRY_ENV_VAR: str = 'IRONICCLIENT_CACHE_EXPIRY'  # environment variable
-CACHE_FILENAME: str = os.path.join(CACHE_DIR, 'ironic-api-version.dbm')
+CACHE_EXPIRY_ENV_VAR: str = "IRONICCLIENT_CACHE_EXPIRY"  # environment variable
+CACHE_FILENAME: str = os.path.join(CACHE_DIR, "ironic-api-version.dbm")
 DEFAULT_EXPIRY: int = 300  # seconds
 
 
@@ -41,7 +68,6 @@ def _get_cache() -> dogpile.cache.CacheRegion:
     """Configure file caching."""
     global CACHE
     if CACHE is None:
-
         # Ensure cache directory present; exist_ok tolerates a concurrent
         # create by another client process.
         if not os.path.exists(CACHE_DIR):
@@ -52,20 +78,25 @@ def _get_cache() -> dogpile.cache.CacheRegion:
         try:
             expiry_time = int(expiry_time)
         except ValueError:
-            LOG.warning("Environment variable %(env_var)s should be an "
-                        "integer (not '%(curr_val)s'). Using default "
-                        "expiry of %(default)s seconds instead.",
-                        {'env_var': CACHE_EXPIRY_ENV_VAR,
-                         'curr_val': expiry_time,
-                         'default': DEFAULT_EXPIRY})
+            LOG.warning(
+                "Environment variable %(env_var)s should be an "
+                "integer (not '%(curr_val)s'). Using default "
+                "expiry of %(default)s seconds instead.",
+                {
+                    "env_var": CACHE_EXPIRY_ENV_VAR,
+                    "curr_val": expiry_time,
+                    "default": DEFAULT_EXPIRY,
+                },
+            )
             expiry_time = DEFAULT_EXPIRY
 
         CACHE = dogpile.cache.make_region(key_mangler=str).configure(
-            'dogpile.cache.dbm',
+            "dogpile.cache.dbm",
             expiration_time=expiry_time,
             arguments={
                 "filename": CACHE_FILENAME,
-            }
+                "lock_factory": _LOCK_FACTORY,
+            },
         )
     return CACHE
 
@@ -86,8 +117,10 @@ def save_data(host: str, port: str | int, data: str) -> None:
     try:
         _get_cache().set(key, data)
     except dbm.error as e:
-        LOG.debug('Could not write API version to cache file %(cache)s: '
-                  '%(error)s', {'cache': CACHE_FILENAME, 'error': e})
+        LOG.debug(
+            "Could not write API version to cache file %(cache)s: %(error)s",
+            {"cache": CACHE_FILENAME, "error": e},
+        )
 
 
 def retrieve_data(
@@ -110,8 +143,10 @@ def retrieve_data(
     try:
         data = _get_cache().get(key, expiration_time=expiry)
     except dbm.error as e:
-        LOG.debug('Could not read API version from cache file %(cache)s: '
-                  '%(error)s', {'cache': CACHE_FILENAME, 'error': e})
+        LOG.debug(
+            "Could not read API version from cache file %(cache)s: %(error)s",
+            {"cache": CACHE_FILENAME, "error": e},
+        )
         return None
 
     if data == dogpile.cache.api.NO_VALUE:
